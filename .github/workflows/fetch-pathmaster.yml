@@ -1,6 +1,3 @@
-yaml
-
-
 name: fetch-pathmaster
 on: workflow_dispatch
 permissions:
