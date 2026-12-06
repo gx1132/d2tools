@@ -1,0 +1,110 @@
+name: fetch-pathmaster2
+
+# v2：结果直接提交回仓库，方便通过 API 读取（不依赖网页下载 artifact）
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 1) 抓 YouTube 描述 + 收集链接
+        run: |
+          set -u
+          python3 -m pip install -q yt-dlp gdown
+          : > links.txt
+
+          for VID in 97GEQpJpcpk 77cLpAkey-Q; do
+            yt-dlp --skip-download --no-warnings --no-playlist \
+                   --extractor-args "youtube:player_client=web_safari,tv,android" \
+                   --print "%(title)s" --print "%(description)s" \
+                   "https://www.youtube.com/watch?v=$VID" \
+                   > "desc_$VID.txt" 2> "err_$VID.txt" || true
+
+            grep -Eo 'https?://[^[:space:]",]+' "desc_$VID.txt" >> links.txt || true
+
+            if ! grep -qi 'drive\.google\|mega\.nz\|pcloud' "desc_$VID.txt" 2>/dev/null; then
+              curl -sL --max-time 60 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" \
+                   "https://www.youtube.com/watch?v=$VID&hl=en&bpctr=9999999999" \
+                   -o "page_$VID.html" || true
+              grep -Eo 'https?://drive\.google\.com/[^"\\[:space:]]+' "page_$VID.html" >> links.txt || true
+            fi
+          done
+
+          sort -u links.txt -o links.txt || true
+          grep -Ei 'drive\.google|mega\.nz|pcloud|naver' links.txt > links_drive.txt || true
+          echo "候选链接："; cat links_drive.txt || true
+
+      - name: 2) 下载
+        run: |
+          set -u
+          n=0
+          while read -r L; do
+            [ -z "$L" ] && continue
+            case "$L" in
+              *drive.google.com*) ;;
+              *) continue ;;
+            esac
+            n=$((n+1))
+            gdown --fuzzy "$L" -O "drive_$n.bin" || gdown --folder "$L" -O "drive_$n" || echo "失败: $L"
+          done < links_drive.txt
+          ls -lh || true
+
+      - name: 3) 写结果
+        run: |
+          {
+            echo "# 抓取结果"
+            echo
+            echo "## links_drive.txt"
+            echo '```'
+            cat links_drive.txt 2>/dev/null || echo "(empty)"
+            echo '```'
+            echo
+            echo "## 目录"
+            echo '```'
+            ls -lh 2>/dev/null || true
+            echo '```'
+            for f in desc_*.txt; do
+              [ -f "$f" ] || continue
+              echo
+              echo "## $f"
+              echo '```'
+              head -c 3000 "$f"
+              echo '```'
+            done
+            for f in err_*.txt; do
+              [ -f "$f" ] || continue
+              echo
+              echo "## $f"
+              echo '```'
+              tail -c 1500 "$f"
+              echo '```'
+            done
+          } > result.md
+          wc -c result.md
+
+      - name: 4) 提交回仓库
+        run: |
+          git config user.name "gh-actions"
+          git config user.email "actions@github.com"
+          git add -A
+          git commit -m "fetch results" || echo "nothing to commit"
+          git push || echo "push failed"
+
+      - name: 5) 同时留一份 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pathmaster2
+          if-no-files-found: warn
+          path: |
+            result.md
+            links_drive.txt
+            drive_*
