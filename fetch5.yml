@@ -1,0 +1,65 @@
+name: fetch-pathmaster4
+
+# v4：链接已经确定，直接下载 → 提交回仓库
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 1) 下载文件
+        run: |
+          set -u
+          python3 -m pip install -q gdown
+
+          echo "== 单文件：v1.1.1 =="
+          gdown --fuzzy "https://drive.google.com/file/d/1zWHzmX8228JZfF0wq5GNgeH2Hea0pjQi/view?usp=sharing" \
+                -O "pathmaster_v1.1.1.bin" || echo "file download failed"
+
+          echo "== 文件夹：作者的版本汇总 =="
+          gdown --folder "https://drive.google.com/drive/folders/12Wt5kcU7Vyw1ppwJnJXTX-ArISc_w5Xy" \
+                -O "versions" --remaining-ok || echo "folder download failed"
+
+          echo "== 结果 =="
+          ls -lh
+          find versions -maxdepth 2 -type f -printf '%10s  %p\n' 2>/dev/null | head -50 || true
+
+      - name: 2) 写结果并提交
+        run: |
+          {
+            echo "# v4 下载结果"
+            echo
+            echo "## 文件清单"
+            echo '```'
+            ls -lh 2>/dev/null || true
+            echo '```'
+            echo
+            echo "## 文件夹内容"
+            echo '```'
+            find versions -maxdepth 3 -type f -printf '%10s  %p\n' 2>/dev/null | sort -k2 || echo "(none)"
+            echo '```'
+          } > result4.md
+          head -40 result4.md
+          git config user.name "gh-actions"
+          git config user.email "actions@github.com"
+          git add -A
+          git commit -m "v4 files" || echo "nothing to commit"
+          git push || echo "push failed"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pathmaster4
+          if-no-files-found: warn
+          path: |
+            result4.md
+            pathmaster_v1.1.1.bin
+            versions
