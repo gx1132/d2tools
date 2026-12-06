@@ -1,0 +1,80 @@
+name: fetch-pathmaster5
+
+# v5：三种方式并行下载同一个 Drive 文件，并记录每个方式的完整报错
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 下载（三路）
+        run: |
+          set -u
+          ID=1zWHzmX8228JZfF0wq5GNgeH2Hea0pjQi
+          python3 -m pip install -q gdown yt-dlp 2>/dev/null || true
+
+          echo "== 1. gdown --id =="
+          gdown --id "$ID" -O m1.bin > m1.out 2>&1 || true
+          tail -c 800 m1.out || true
+
+          echo "== 2. curl usercontent =="
+          curl -L --max-time 300 -o m2.bin \
+            "https://drive.usercontent.google.com/download?id=$ID&export=download&confirm=t" \
+            -w "http=%{http_code} size=%{size_download}\n" > m2.out 2>&1 || true
+          tail -c 400 m2.out || true
+
+          echo "== 3. yt-dlp =="
+          yt-dlp --no-warnings -o m3.bin "https://drive.google.com/file/d/$ID/view" > m3.out 2>&1 || true
+          tail -c 800 m3.out || true
+
+          echo "== 结果 =="
+          ls -l m*.bin 2>/dev/null || true
+          file m*.bin 2>/dev/null || true
+
+      - name: 记录并提交
+        run: |
+          {
+            echo "# v5 下载结果"
+            echo
+            echo "## 文件"
+            echo '```'
+            ls -l m*.bin 2>/dev/null || echo "(none)"
+            echo '```'
+            echo
+            echo "## file 类型"
+            echo '```'
+            file m*.bin 2>/dev/null || echo "(none)"
+            echo '```'
+            for f in m1.out m2.out m3.out; do
+              echo
+              echo "## $f"
+              echo '```'
+              tail -c 2500 "$f" 2>/dev/null || echo "(empty)"
+              echo '```'
+            done
+          } > result5.md
+          head -60 result5.md
+          git config user.name "gh-actions"
+          git config user.email "actions@github.com"
+          git add -A
+          git commit -m "v5 results" || echo "nothing to commit"
+          git push || echo "push failed"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pathmaster5
+          if-no-files-found: warn
+          path: |
+            result5.md
+            m1.bin
+            m2.bin
+            m3.bin
