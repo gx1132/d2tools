@@ -1,0 +1,3 @@
+[GoogleDrive] Extracting URL: https://drive.google.com/file/d/1zWHzmX8228JZfF0wq5GNgeH2Hea0pjQi/view
+[GoogleDrive] 1zWHzmX8228JZfF0wq5GNgeH2Hea0pjQi: Downloading video webpage
+ERROR: [GoogleDrive] 1zWHzmX8228JZfF0wq5GNgeH2Hea0pjQi: Unable to download JSON metadata: HTTP Error 400: Bad Request (caused by <HTTPError 400: Bad Request>)
