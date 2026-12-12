@@ -1,0 +1,72 @@
+name: fetch-pathmaster8
+
+# v8：用 gdown 拉整个“이전 버전”文件夹（含 v1.2.0），失败则退回抓 HTML 找文件 id
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 1) gdown 拉文件夹
+        run: |
+          set -u
+          python3 -m pip install -q --upgrade gdown
+          python3 -c "import gdown; print('gdown', gdown.__version__)" || true
+          FOLDER=12Wt5kcU7Vyw1ppwJnJXTX-ArISc_w5Xy
+          gdown --folder "https://drive.google.com/drive/folders/$FOLDER" -O versions > gd.out 2> gd.err || true
+          echo "--- gd.out ---"; tail -40 gd.out || true
+          echo "--- gd.err ---"; tail -20 gd.err || true
+          echo "--- tree ---"
+          find versions -maxdepth 3 -type f -printf '%10s  %p\n' 2>/dev/null | sort -k2 || echo "(none)"
+
+      - name: 2) 备用：抓文件夹 HTML 找 id
+        run: |
+          set -u
+          mkdir -p html
+          curl -sL --max-time 60 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" \
+            "https://drive.google.com/drive/folders/12Wt5kcU7Vyw1ppwJnJXTX-ArISc_w5Xy" -o html/folder.html || true
+          echo "html bytes: $(wc -c < html/folder.html 2>/dev/null || echo 0)"
+          grep -Eo '"id":"[A-Za-z0-9_-]{20,}"' html/folder.html | sed 's/"id":"//; s/"//' | sort -u > html/ids.txt || true
+          echo "candidate ids:"; cat html/ids.txt || true
+          # 标题 → id 的粗匹配
+          grep -Eo 'D2PathMaster v[0-9.]+\.7z' html/folder.html | sort -u || true
+
+      - name: 3) 结果与提交
+        run: |
+          {
+            echo "# v8 结果"
+            echo
+            echo "## versions 目录"
+            echo '```'
+            find versions -maxdepth 3 -type f -printf '%10s  %p\n' 2>/dev/null | sort -k2 || echo "(none)"
+            echo '```'
+            echo
+            echo "## gdown 日志"
+            echo '```'; tail -40 gd.out 2>/dev/null; tail -20 gd.err 2>/dev/null; echo '```'
+            echo
+            echo "## HTML 里的候选 id"
+            echo '```'; cat html/ids.txt 2>/dev/null || echo "(none)"; echo '```'
+          } > result8.md
+          head -60 result8.md
+          git config user.name "gh-actions"
+          git config user.email "actions@github.com"
+          git add -A
+          git commit -m "v8 results" || echo "nothing to commit"
+          git push || echo "push failed"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pathmaster8
+          if-no-files-found: warn
+          path: |
+            result8.md
+            versions
