@@ -1,0 +1,94 @@
+name: fetch-pathmaster7
+
+# v7：抓 v1.2.0 视频描述 → 提取 Drive 链接 → curl 直下 → 提交回仓库
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 1) 抓描述（r.jina.ai，多视频 + 作者文件夹）
+        run: |
+          set -u
+          : > desc.txt
+
+          for VID in _k9f6bksU2g 97GEQpJpcpk; do
+            echo "================ $VID ================" | tee -a desc.txt
+            curl -sL --max-time 90 "https://r.jina.ai/https://www.youtube.com/watch?v=$VID" \
+                 -o "jina_$VID.md" || true
+            echo "字节: $(wc -c < jina_$VID.md 2>/dev/null || echo 0)" | tee -a desc.txt
+            grep -Eo 'https?://drive\.google\.com/[^ )"<>]+' "jina_$VID.md" 2>/dev/null | head -20 | tee -a desc.txt
+          done
+
+          echo "================ 作者 Drive 文件夹 ================" | tee -a desc.txt
+          curl -sL --max-time 90 "https://r.jina.ai/https://drive.google.com/drive/folders/12Wt5kcU7Vyw1ppwJnJXTX-ArISc_w5Xy" \
+               -o jina_folder.md || true
+          echo "字节: $(wc -c < jina_folder.md 2>/dev/null || echo 0)" | tee -a desc.txt
+          head -c 3000 jina_folder.md | tee -a desc.txt || true
+
+      - name: 2) 汇总链接
+        run: |
+          set -u
+          cat jina_*.md 2>/dev/null \
+            | grep -Eo 'https://drive\.google\.com/(file/d/|drive/folders/)[A-Za-z0-9_-]+' \
+            | sort -u > links.txt || true
+          echo "== links =="; cat links.txt || echo "(empty)"
+
+      - name: 3) 下载（curl usercontent，逐个大文件）
+        run: |
+          set -u
+          n=0
+          while read -r L; do
+            [ -z "$L" ] && continue
+            case "$L" in
+              *file/d/*)
+                ID=$(echo "$L" | sed -E 's#.*file/d/([A-Za-z0-9_-]+).*#\1#')
+                n=$((n+1))
+                echo ">>> [$n] file $ID"
+                curl -L --max-time 600 -o "v12_$n.bin" \
+                  "https://drive.usercontent.google.com/download?id=$ID&export=download&confirm=t" \
+                  -w "http=%{http_code} size=%{size_download}\n" || true
+                ;;
+            esac
+          done < links.txt
+          ls -lh *.bin 2>/dev/null || echo "(no bin)"
+          file *.bin 2>/dev/null || true
+
+      - name: 4) 写结果并提交
+        run: |
+          {
+            echo "# v7 抓取结果"
+            echo
+            echo "## links.txt"
+            echo '```'; cat links.txt 2>/dev/null || echo "(empty)"; echo '```'
+            echo
+            echo "## 下载文件"
+            echo '```'; ls -lh *.bin 2>/dev/null || echo "(none)"; file *.bin 2>/dev/null || true; echo '```'
+            echo
+            echo "## desc.txt（前 120 行）"
+            echo '```'; head -120 desc.txt 2>/dev/null || true; echo '```'
+          } > result7.md
+          head -50 result7.md
+          git config user.name "gh-actions"
+          git config user.email "actions@github.com"
+          git add -A
+          git commit -m "v7 results" || echo "nothing to commit"
+          git push || echo "push failed"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pathmaster7
+          if-no-files-found: warn
+          path: |
+            result7.md
+            links.txt
+            v12_*.bin
